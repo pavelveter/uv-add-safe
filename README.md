@@ -9,7 +9,7 @@ Instead of adding a package directly to the current project, the script first:
 3. inspects locked wheel/sdist artifacts before installation,
 4. installs the resolved environment in the mirror,
 5. scans the generated virtual environment for suspicious startup behavior and known vulnerabilities,
-6. runs the real `uv add` only if the temporary check passes.
+6. applies the verified `pyproject.toml` and `uv.lock` back to the real project only if the temporary check passes.
 
 ## Why
 
@@ -74,7 +74,7 @@ Modes:
 5. Runs `uv sync` in the mirrored project to build a temporary `.venv`.
 6. Scans the installed environment for suspicious files and startup execution paths.
 7. Runs vulnerability scanners if they are installed, including `osv-scanner` against the mirrored `uv.lock`.
-8. Applies `uv add` to the real project only after all checks pass.
+8. Copies the verified `pyproject.toml` and `uv.lock` back to the real project and runs `uv sync --locked`.
 
 ## Behavior Notes
 
@@ -82,6 +82,7 @@ Modes:
 - Python 3.11+ is required because pre-install artifact inspection uses `tomllib`.
 - If `pip-audit` or `osv-scanner` are not installed, the script prints a warning and continues.
 - Pre-install artifact inspection downloads and inspects the locked archives for new or changed packages before `uv sync`.
+- The real project is updated from the verified mirrored `pyproject.toml` and `uv.lock`, then synced with `uv sync --locked` to avoid a second independent resolve.
 - If an artifact cannot be downloaded or inspected during pre-install checks, the script fails closed.
 - In default mode, suspicious filenames and entry points are warnings; executable `.pth`, startup hooks, top-level payload patterns, and vulnerability findings remain fatal.
 - In `--strict` mode, suspicious filenames and entry points are also fatal.
@@ -100,7 +101,8 @@ Modes:
 [INFO] Scanning startup hooks
 [INFO] Running pip-audit
 [OK] Temp scan passed
-[INFO] Adding package(s) to real project with uv add
+[INFO] Applying verified pyproject.toml and uv.lock to real project
+[INFO] Syncing real project with verified lockfile
 [OK] Done
 ```
 

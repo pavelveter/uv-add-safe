@@ -79,6 +79,8 @@ PROJECT_DIR="$(pwd)"
 TMP_PROJECT_DIR="$TMP_DIR/project"
 TMP_BASE_LOCK="$TMP_DIR/base-uv.lock"
 TMP_ARTIFACT_DIR="$TMP_DIR/artifacts"
+TMP_REAL_PYPROJECT_BACKUP="$TMP_DIR/original-pyproject.toml"
+TMP_REAL_LOCK_BACKUP="$TMP_DIR/original-uv.lock"
 
 cleanup() {
   rm -rf "$TMP_DIR"
@@ -117,6 +119,40 @@ mirror_project() {
 snapshot_base_lockfile() {
   if [[ -f "$TMP_PROJECT_DIR/uv.lock" ]]; then
     cp "$TMP_PROJECT_DIR/uv.lock" "$TMP_BASE_LOCK"
+  fi
+}
+
+backup_real_project_state() {
+  cp "$PROJECT_DIR/pyproject.toml" "$TMP_REAL_PYPROJECT_BACKUP"
+  if [[ -f "$PROJECT_DIR/uv.lock" ]]; then
+    cp "$PROJECT_DIR/uv.lock" "$TMP_REAL_LOCK_BACKUP"
+  fi
+}
+
+restore_real_project_state() {
+  if [[ -f "$TMP_REAL_PYPROJECT_BACKUP" ]]; then
+    cp "$TMP_REAL_PYPROJECT_BACKUP" "$PROJECT_DIR/pyproject.toml"
+  fi
+
+  if [[ -f "$TMP_REAL_LOCK_BACKUP" ]]; then
+    cp "$TMP_REAL_LOCK_BACKUP" "$PROJECT_DIR/uv.lock"
+  else
+    rm -f "$PROJECT_DIR/uv.lock"
+  fi
+}
+
+apply_verified_resolution() {
+  backup_real_project_state
+
+  info "Applying verified pyproject.toml and uv.lock to real project"
+  cp "$TMP_PROJECT_DIR/pyproject.toml" "$PROJECT_DIR/pyproject.toml"
+  cp "$TMP_PROJECT_DIR/uv.lock" "$PROJECT_DIR/uv.lock"
+
+  info "Syncing real project with verified lockfile"
+  if ! uv sync --locked; then
+    warn "Real project sync failed; restoring original pyproject.toml and uv.lock"
+    restore_real_project_state
+    fail "Failed to sync real project with the verified lockfile"
   fi
 }
 
@@ -731,8 +767,7 @@ main() {
 
   cd "$PROJECT_DIR"
 
-  info "Adding package(s) to real project with uv add"
-  uv add "${PKGS[@]}"
+  apply_verified_resolution
 
   ok "Done"
 }

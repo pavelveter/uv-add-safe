@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+GREEN='\033[0;32m'
+NC='\033[0m'
+
+fail() {
+  echo -e "${RED}[FAIL] $*${NC}" >&2
+  exit 1
+}
+
+warn() {
+  echo -e "${YELLOW}[WARN] $*${NC}" >&2
+}
+
+info() {
+  echo "[INFO] $*"
+}
+
+ok() {
+  echo -e "${GREEN}[OK] $*${NC}"
+}
+
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [--strict] <package> [package2 ...]
@@ -58,35 +80,21 @@ TMP_PROJECT_DIR="$TMP_DIR/project"
 TMP_BASE_LOCK="$TMP_DIR/base-uv.lock"
 TMP_ARTIFACT_DIR="$TMP_DIR/artifacts"
 
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
 cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
 
-fail() {
-  echo -e "${RED}[FAIL] $*${NC}" >&2
-  exit 1
-}
-
-warn() {
-  echo -e "${YELLOW}[WARN] $*${NC}" >&2
-}
-
-info() {
-  echo "[INFO] $*"
-}
-
-ok() {
-  echo -e "${GREEN}[OK] $*${NC}"
-}
-
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || fail "Required command not found: $1"
+}
+
+require_python_311_plus() {
+  python3 - <<'PY' || fail "Python 3.11+ is required (tomllib is used for pre-install artifact inspection)"
+import sys
+
+sys.exit(0 if sys.version_info >= (3, 11) else 1)
+PY
 }
 
 ensure_project_context() {
@@ -664,15 +672,20 @@ run_pip_audit() {
 }
 
 run_osv_scanner() {
-  local workdir="$1"
+  local lockfile="$1"
 
   if ! command -v osv-scanner >/dev/null 2>&1; then
     warn "osv-scanner not found, skipping"
     return 0
   fi
 
-  info "Running osv-scanner"
-  if ! osv-scanner scan source -r "$workdir"; then
+  [[ -f "$lockfile" ]] || fail "Lockfile not found for osv-scanner: $lockfile"
+
+  info "Running osv-scanner on lockfile"
+  if ! osv-scanner scan source \
+    --experimental-no-default-plugins \
+    --experimental-plugins lockfile \
+    -L "$lockfile"; then
     fail "osv-scanner found known vulnerabilities or failed"
   fi
 }
@@ -681,6 +694,7 @@ main() {
   require_cmd uv
   require_cmd python3
   require_cmd rsync
+  require_python_311_plus
   ensure_project_context
 
   if [[ "$STRICT_MODE" -eq 1 ]]; then
@@ -711,7 +725,7 @@ main() {
   fi
 
   run_pip_audit ".venv"
-  run_osv_scanner "$TMP_PROJECT_DIR"
+  run_osv_scanner "$TMP_PROJECT_DIR/uv.lock"
 
   ok "Temp scan passed"
 

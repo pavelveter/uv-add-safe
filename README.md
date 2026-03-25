@@ -24,12 +24,12 @@ The script is aimed at catching a few practical risk categories:
 - suspicious filenames associated with bootstrap or persistence behavior,
 - suspicious entry points,
 - narrow top-level Python payload patterns,
-- known vulnerabilities via `pip-audit` and `osv-scanner` when available.
+- known vulnerabilities via `pip-audit` and lockfile-based `osv-scanner` checks when available.
 
 ## Requirements
 
 - `uv`
-- `python3`
+- `python3` 3.11+
 - `rsync`
 
 Optional but recommended:
@@ -73,12 +73,13 @@ Modes:
 4. Reports where each artifact came from, whether it is a `wheel` or `sdist`, and scans archive members for `.pth`, `sitecustomize.py`, `usercustomize.py`, suspicious filenames, and suspicious entry points.
 5. Runs `uv sync` in the mirrored project to build a temporary `.venv`.
 6. Scans the installed environment for suspicious files and startup execution paths.
-7. Runs vulnerability scanners if they are installed.
+7. Runs vulnerability scanners if they are installed, including `osv-scanner` against the mirrored `uv.lock`.
 8. Applies `uv add` to the real project only after all checks pass.
 
 ## Behavior Notes
 
 - If a required command is missing, the script exits with an error.
+- Python 3.11+ is required because pre-install artifact inspection uses `tomllib`.
 - If `pip-audit` or `osv-scanner` are not installed, the script prints a warning and continues.
 - Pre-install artifact inspection downloads and inspects the locked archives for new or changed packages before `uv sync`.
 - If an artifact cannot be downloaded or inspected during pre-install checks, the script fails closed.

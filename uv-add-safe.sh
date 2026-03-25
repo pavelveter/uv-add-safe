@@ -81,6 +81,8 @@ TMP_BASE_LOCK="$TMP_DIR/base-uv.lock"
 TMP_ARTIFACT_DIR="$TMP_DIR/artifacts"
 TMP_REAL_PYPROJECT_BACKUP="$TMP_DIR/original-pyproject.toml"
 TMP_REAL_LOCK_BACKUP="$TMP_DIR/original-uv.lock"
+TMP_REAL_VENV_BACKUP="$TMP_DIR/original-venv"
+REAL_VENV_PRESENT=0
 
 cleanup() {
   rm -rf "$TMP_DIR"
@@ -127,6 +129,13 @@ backup_real_project_state() {
   if [[ -f "$PROJECT_DIR/uv.lock" ]]; then
     cp "$PROJECT_DIR/uv.lock" "$TMP_REAL_LOCK_BACKUP"
   fi
+  if [[ -d "$PROJECT_DIR/.venv" ]]; then
+    REAL_VENV_PRESENT=1
+    mkdir -p "$TMP_REAL_VENV_BACKUP"
+    rsync -a "$PROJECT_DIR/.venv/" "$TMP_REAL_VENV_BACKUP/"
+  else
+    REAL_VENV_PRESENT=0
+  fi
 }
 
 restore_real_project_state() {
@@ -139,18 +148,34 @@ restore_real_project_state() {
   else
     rm -f "$PROJECT_DIR/uv.lock"
   fi
+
+  if [[ "$REAL_VENV_PRESENT" -eq 1 ]]; then
+    rm -rf "$PROJECT_DIR/.venv"
+    mkdir -p "$PROJECT_DIR/.venv"
+    rsync -a "$TMP_REAL_VENV_BACKUP/" "$PROJECT_DIR/.venv/"
+  else
+    rm -rf "$PROJECT_DIR/.venv"
+  fi
 }
 
 apply_verified_resolution() {
   backup_real_project_state
 
   info "Applying verified pyproject.toml and uv.lock to real project"
-  cp "$TMP_PROJECT_DIR/pyproject.toml" "$PROJECT_DIR/pyproject.toml"
-  cp "$TMP_PROJECT_DIR/uv.lock" "$PROJECT_DIR/uv.lock"
+  if ! cp "$TMP_PROJECT_DIR/pyproject.toml" "$PROJECT_DIR/pyproject.toml"; then
+    warn "Failed to copy verified pyproject.toml; restoring original project state"
+    restore_real_project_state
+    fail "Failed to apply verified pyproject.toml"
+  fi
+  if ! cp "$TMP_PROJECT_DIR/uv.lock" "$PROJECT_DIR/uv.lock"; then
+    warn "Failed to copy verified uv.lock; restoring original project state"
+    restore_real_project_state
+    fail "Failed to apply verified uv.lock"
+  fi
 
   info "Syncing real project with verified lockfile"
   if ! uv sync --locked; then
-    warn "Real project sync failed; restoring original pyproject.toml and uv.lock"
+    warn "Real project sync failed; restoring original project state"
     restore_real_project_state
     fail "Failed to sync real project with the verified lockfile"
   fi
@@ -500,6 +525,12 @@ def verify_hash(data, artifact):
         log("FAIL", f"Artifact hash mismatch: expected {digest}, got {algo}:{actual}")
         sys.exit(1)
 
+def artifact_cache_key(kind, artifact):
+    location = artifact_location(artifact) or ""
+    digest = artifact.get("hash", "") if isinstance(artifact, dict) else ""
+    fingerprint = hashlib.sha256(f"{kind}\0{location}\0{digest}".encode("utf-8")).hexdigest()
+    return fingerprint
+
 def fetch_artifact(pkg_name, kind, artifact):
     location = artifact_location(artifact)
     if not location:
@@ -507,7 +538,7 @@ def fetch_artifact(pkg_name, kind, artifact):
       sys.exit(1)
 
     filename = artifact_filename(kind, artifact)
-    target = artifact_dir / filename
+    target = artifact_dir / f"{artifact_cache_key(kind, artifact)}-{filename}"
     if target.exists():
         return target
 

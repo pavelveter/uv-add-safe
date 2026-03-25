@@ -83,6 +83,7 @@ Modes:
 - If `pip-audit` or `osv-scanner` are not installed, the script prints a warning and continues.
 - Pre-install artifact inspection downloads and inspects the locked archives for new or changed packages before `uv sync`.
 - The real project is updated from the verified mirrored `pyproject.toml` and `uv.lock`, then synced with `uv sync --locked` to avoid a second independent resolve.
+- If applying the verified lockfile to the real project fails, the script restores the original `pyproject.toml`, `uv.lock`, and `.venv`.
 - If an artifact cannot be downloaded or inspected during pre-install checks, the script fails closed.
 - In default mode, suspicious filenames and entry points are warnings; executable `.pth`, startup hooks, top-level payload patterns, and vulnerability findings remain fatal.
 - In `--strict` mode, suspicious filenames and entry points are also fatal.
@@ -119,4 +120,4 @@ Modes:
 Licensed under the `WTFPL`:
 `DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE`, Version 2.
 
-See [LICENSE](/Users/pavelveter/veter_scripts/devsecops/LICENSE).
+See [LICENSE](LICENSE).

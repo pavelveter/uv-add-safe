@@ -111,7 +111,10 @@ Modes:
 
 ```text
 .
+├── .gitignore
 ├── README.md
+├── tests/
+│   └── test_regressions.py
 └── uv-add-safe.sh
 ```
 
